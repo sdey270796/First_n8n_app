@@ -26,21 +26,45 @@ from pathlib import Path
 from typing import Literal
 
 # EXTERNAL PACKAGES: pandas reads tables and performs the calculations.
-import pandas as pd
+# The selected interpreter may provide pandas without resolvable source files.
+import pandas as pd  # pyright: ignore[reportMissingModuleSource]
 # Load settings such as DEEPSEEK_API_KEY from the local .env file.
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv  # pyright: ignore[reportMissingImports]
+except ImportError:
+    def load_dotenv(_path):
+        """Load simple KEY=VALUE entries when python-dotenv is unavailable."""
+        if not _path.is_file():
+            return False
+        for line in _path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"\''))
+        return True
 # A Document contains page_content (text) and metadata (source details).
-from langchain_core.documents import Document
-# Convert the final model message into a plain Python string.
-from langchain_core.output_parsers import StrOutputParser
+from langchain_core.documents import Document  # pyright: ignore[reportMissingImports]
+# Convert model output into plain text or a validated Pydantic plan.
+from langchain_core.output_parsers import (  # pyright: ignore[reportMissingImports]
+    PydanticOutputParser,
+    StrOutputParser,
+)
 # Build reusable system/user prompts with placeholders.
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.prompts import ChatPromptTemplate  # pyright: ignore[reportMissingImports]
 # Split long documents into smaller, overlapping pieces for retrieval.
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter  # pyright: ignore[reportMissingImports]
 # Pydantic describes and checks the structure of a model-generated plan.
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, StrictInt, StrictFloat
+from pydantic import (  # pyright: ignore[reportMissingImports]
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictStr,
+    StrictInt,
+    StrictFloat,
+)
 # Extract existing text from PDFs. This does not perform OCR on scanned images.
-from pypdf import PdfReader
+from pypdf import PdfReader  # pyright: ignore[reportMissingImports]
 
 # 1. CONFIGURATION AND SESSION STORAGE
 # __file__ is this file; .parent gives its folder, regardless of terminal location.
@@ -226,7 +250,7 @@ def inventory(key):
 # This model turns text into numerical vectors; it does not write answers.
 def embedding_model():
     # Local embeddings: first use downloads the model; subsequent uses reuse the cache.
-    from langchain_huggingface import HuggingFaceEmbeddings
+    from langchain_huggingface import HuggingFaceEmbeddings  # pyright: ignore[reportMissingImports]
     return HuggingFaceEmbeddings(
         model_name=os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"),
         # CPU means no GPU is required. Normalization makes each vector length 1.
@@ -238,7 +262,7 @@ def embedding_model():
 # Its score measures relevance, not the probability that an answer is correct.
 def reranking_model():
     # A cross-encoder reads the question and passage together to score relevance.
-    from sentence_transformers import CrossEncoder
+    from sentence_transformers import CrossEncoder  # pyright: ignore[reportMissingImports]
     return CrossEncoder(os.getenv("RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2"),
                         device="cpu")
 
@@ -274,19 +298,25 @@ def build_index(key, company, store_type="FAISS"):
             # Chunks inherit file metadata and get IDs used to combine retrieval rankings.
             chunk.metadata["chunk_id"] = f"C{i + 1}"
         if store_type == "FAISS":
-            from langchain_community.vectorstores import FAISS
+            from langchain_community.vectorstores import FAISS  # pyright: ignore[reportMissingImports]
             # Embed chunks and build the FAISS index. LangChain keeps text and metadata
             # alongside vectors so a matching vector can be returned as a Document.
             store = FAISS.from_documents(chunks, embedding_model())
         else:
-            from langchain_chroma import Chroma
+            try:
+                Chroma = __import__("langchain_chroma", fromlist=["Chroma"]).Chroma
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Chroma support requires the 'langchain-chroma' package. "
+                    "Install it with 'pip install langchain-chroma'."
+                ) from exc
             # In-memory collections keep session cleanup straightforward.
             # The notebook separately demonstrates persistent Chroma collections.
             # Create a uniquely named in-memory Chroma collection using cosine distance.
             store = Chroma.from_documents(
                 chunks, embedding_model(), collection_name="company_" + uuid.uuid4().hex,
                 collection_metadata={"hnsw:space": "cosine"})
-        from rank_bm25 import BM25Okapi
+        from rank_bm25 import BM25Okapi  # pyright: ignore[reportMissingImports]
         # Keep the vector store, original chunks and keyword index together.
         # BM25 is built here but used for retrieval only when hybrid=True.
         entry = {"store": store, "store_type": store_type, "chunks": chunks,
@@ -340,7 +370,7 @@ def retrieve(key, question, companies, store_type="FAISS", rerank=True, hybrid=F
 # 4. GENERATION MODEL
 # DeepSeek writes plans and answers through its API. The key stays in .env.
 def chat_model():
-    from langchain_deepseek import ChatDeepSeek
+    from langchain_deepseek import ChatDeepSeek  # pyright: ignore[reportMissingImports]
     key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     if not key or key == "replace_with_your_key":
         raise ValueError("Set DEEPSEEK_API_KEY in .env, then restart the app/kernel.")
@@ -595,8 +625,6 @@ Use simple Markdown. Questions are standalone; earlier chat turns are not suppli
 # Called only for Tables or Both. pandas executes the plan after the chain.
 def analyze(key, question, companies):
     """Ask for a JSON plan, validate it locally, then calculate with pandas."""
-    from langchain_core.output_parsers import PydanticOutputParser
-
     tables = {
         table_id: table
         for table_id, table in workspace(key)["tables"].items()
