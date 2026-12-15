@@ -59,7 +59,7 @@ Files/indexes are in RAM, lost on restart. Chat history is display-only.
 Tables support validated aggregations/filters, not arbitrary generated code,
 joins or forecasting. Scanned PDFs need OCR separately. 
 
-### Note: n8n Integration (Lesson 3)
+### Note: n8n Integration
 
 This repository also includes **`app_n8n.py`**, an extended version of Atlas that integrates with **n8n** to automate research report generation and email delivery.
 
